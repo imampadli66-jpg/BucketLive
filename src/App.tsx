@@ -1,5 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import {
+  User,
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+} from 'firebase/auth';
 import {
   AlertCircle,
   ArrowUpLeft,
@@ -98,6 +105,10 @@ export default function App() {
   }, [toast]);
 
   useEffect(() => {
+    void getRedirectResult(auth).catch((err) => {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg) setAuthError(msg);
+    });
     const unsub = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
@@ -173,8 +184,17 @@ export default function App() {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
       const msg = err instanceof Error ? err.message : 'Gagal masuk dengan Google.';
-      if (msg.includes('unauthorized-domain')) {
+      if (code === 'auth/popup-blocked' || msg.includes('popup-blocked')) {
+        if (window.self === window.top) {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        }
+        setAuthError(
+          'Pop-up login diblokir oleh browser. Klik ikon pop-up terblokir di bilah alamat browser lalu pilih "Selalu izinkan", atau buka link langsung di tab baru.',
+        );
+      } else if (msg.includes('unauthorized-domain')) {
         setAuthError(
           'Domain belum terdaftar di Firebase Authorized Domains. Tambahkan domain ini di Firebase Console → Authentication → Settings → Authorized domains.',
         );
@@ -595,7 +615,7 @@ export default function App() {
         files={files}
         activeBucketId={activeBucketId}
         isSearchMode={isSearchMode}
-        userEmail={user.email}
+        userEmail={user.email || user.displayName || 'Akun Google'}
         onSelectBucket={handleSelectBucket}
         onOpenCreateBucket={() => setCreateBucketOpen(true)}
         onExportBackup={handleExportBackup}
